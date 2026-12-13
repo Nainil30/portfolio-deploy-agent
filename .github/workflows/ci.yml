@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: No private files committed (keys, real plan, holdings, ledger)
+        run: |
+          if git ls-files | grep -E '^(\.env|config/strategy\.yaml|config/holdings\.yaml|data/)|\.db$'; then
+            echo "::error::Private files are committed. git rm --cached them."; exit 1
+          fi
+      - run: pip install -e ".[dev,dashboard]"
+      - run: ruff check src tests
+      - name: Validate every preset
+        run: for f in examples/*.yaml; do case $f in *holdings*) ;; *) pda --strategy "$f" validate;; esac; done
+      - run: pda demo
+      - run: pda --demo --offline plan && pda reset-demo
+      - run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t pda .
+      - name: Demo runs inside the image
+        run: docker run --rm pda pda demo --extra 0
+      - name: Presets are bundled and valid
+        run: docker run --rm pda pda --strategy examples/india_index.yaml validate
+      - name: No personal files baked in
+        run: docker run --rm pda sh -c 'test ! -e config/strategy.yaml && test ! -e config/holdings.yaml && test ! -e .env'
