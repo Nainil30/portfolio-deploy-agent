@@ -5,7 +5,7 @@
 Free to run · works with any broker · any currency · any Yahoo Finance ticker (US, India, UK, Canada, Europe, crypto) · AI optional
 
 [![CI](https://github.com/Nainil30/portfolio-deploy-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Nainil30/portfolio-deploy-agent/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/python-3.11%2B-blue) ![License](https://img.shields.io/badge/license-MIT-green) ![Tests](https://img.shields.io/badge/tests-130%20passing-brightgreen)
+![Python](https://img.shields.io/badge/python-3.11%2B-blue) ![License](https://img.shields.io/badge/license-MIT-green) ![Tests](https://img.shields.io/badge/tests-151%20passing-brightgreen)
 
 ---
 
@@ -35,6 +35,7 @@ Free to run · works with any broker · any currency · any Yahoo Finance ticker
 | Start the Telegram bot | `pda bot`, then `/plan`, `/deployed`, `/portfolio` in Telegram |
 | Get this month's (or this week's) buy list | `/plan` · `/plan 500` |
 | See how much I've put in this month | `/deployed` |
+| Get told when a stock dips | `/watch NVDA -10%` · `/watch GOOGL 250` · `/watches` · `/unwatch NVDA` |
 | Show it to someone **without** my numbers | `pda --demo bot` (see [Demo mode](#demo-it-without-showing-your-portfolio)) |
 | Undo a mistake | `/undo` |
 
@@ -125,6 +126,7 @@ Want to see it live? `pda demo` prints the full tour with an example plan. No ac
 | 🗓 | **Monthly buy list** | Sent on your payday: exact amounts per ticker, approximate shares, and a reason for each line |
 | 🎯 | **Two plan styles** | **Auto**: list your targets and new money always goes to what's furthest below target. **Fixed**: a written dollar split plus an optional "stock slot" |
 | 🛡 | **Guardrails** (all optional) | Max % per stock, per-ticker caps (e.g. your employer's stock), "fund A ≥ N× fund B", defensive "cushion" funds, and **never sell** |
+| 🔔 | **Dip alerts** | `/watch NVDA -10%` or `/watch GOOGL 250`: one message when a stock you like falls that far, with how much room it has before your cap. Checked on start-up and hourly, so it suits a bot you only run now and then |
 | 💵 | **Extra cash** | `/extra 5000`: a bonus or tax refund fills your biggest gaps first |
 | ✅ | **One-tap tracking** | "I bought these" updates your holdings. Also `/bought`, `/undo`, and a broker CSV import |
 | 🏁 | **Goal projection** | Months to your money goal at 4/7/10%/yr (or your own assumption) |
@@ -268,6 +270,7 @@ pda reset-demo          # wipe what you clicked during the demo
 | In Telegram | What happens |
 |---|---|
 | 📋 **Plan** / `/plan` / `/plan 500` | This month's buy list, scaled to any amount. Invest weekly (`/plan 500` four times) or in uneven slices (`/plan 1500`, then `/plan 500`) |
+| `/watch NVDA -10%` · `/watch GOOGL 250` · or "alert me if nvda drops 10%" | A dip alert: fires once when the price falls 10% from today, or to $250. The alert shows the drop, the stock's share of your portfolio and the room left under its cap. `/watches` lists alerts with how far away each is; `/unwatch NVDA` removes one |
 | 📆 **Deployed** / `/deployed` | This month so far: deployed vs your monthly amount, what's left, every buy (plan, extra, manual) and totals per ticker |
 | ✅ **I bought these** | Records every line at the current price. It can't be recorded twice |
 | `/extra 5000` or "got a 5k bonus" | One-off cash → biggest gaps first |
@@ -361,7 +364,7 @@ portfolio-deploy-agent/
 │   └── __main__.py     the `pda` CLI
 ├── examples/           preset plans + example holdings
 ├── config/             demo_prices.yaml (your strategy.yaml / holdings.yaml are gitignored here)
-├── tests/              130 offline tests
+├── tests/              151 offline tests
 ├── dashboard/app.py    optional Streamlit dashboard
 ├── scripts/            one-command setup (setup.sh / setup.ps1)
 ├── docs/               CONFIGURATION · HOW_IT_WORKS · INTERVIEW_GUIDE · LINKEDIN_POST
@@ -374,7 +377,7 @@ portfolio-deploy-agent/
 
 ```bash
 pip install -e ".[dev]"
-pytest -q                 # 130 tests, no network, a few seconds
+pytest -q                 # 151 tests, no network, a few seconds
 ruff check src tests
 ```
 What's covered:

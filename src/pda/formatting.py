@@ -8,10 +8,10 @@ from datetime import date
 
 from pda.config import Strategy
 from pda.insights import Drawdown, Projection, StressResult
-from pda.ledger import Tx
+from pda.ledger import Tx, Watch
 from pda.models import Plan, RuleCheck, Snapshot
 from pda.money import money
-from pda.service import MonthSummary, Recorded
+from pda.service import MonthSummary, Recorded, WatchHit
 
 DISCLAIMER = "<i>Personal planning tool, not financial advice.</i>"
 DEMO_BANNER = ("🧪 <b>DEMO MODE</b>: a made-up plan and portfolio, safe to show. "
@@ -206,6 +206,69 @@ def fmt_deployed(m: MonthSummary) -> str:
     return "\n".join(out)
 
 
+def _since(iso: str) -> str:
+    return date.fromisoformat(iso[:10]).strftime("%b %d")
+
+
+def fmt_watch_set(w: Watch, price: float) -> str:
+    t = esc(w.ticker)
+    if w.kind == "drop":
+        what = (f"I'll tell you if it drops {w.value:g}% from {money(price)}, "
+                f"i.e. to <b>{money(w.level)}</b> or lower.")
+    else:
+        what = (f"I'll tell you if it falls to <b>{money(w.level)}</b> or lower "
+                f"({(w.level / price - 1) * 100:+.1f}% from {money(price)} now).")
+    return (f"👀 Watching <b>{t}</b>. {what}\n\n"
+            "I check when the bot starts and every hour while it runs, and I tell you once. "
+            f"/watches lists your alerts · /unwatch {t} stops this one.")
+
+
+def fmt_watches(rows: list[tuple[Watch, float | None]]) -> str:
+    if not rows:
+        return ("👀 No dip alerts yet.\n\nExamples: <code>/watch NVDA -10%</code> (a 10% drop from today) · "
+                "<code>/watch GOOGL 250</code> (at or below $250).")
+    lines = [f"{'':<7}{'now':>9}{'alert at':>10}  status"]
+    for w, price in rows:
+        now = money(price) if price is not None else "?"
+        if not w.armed:
+            status = f"hit {_since(w.triggered_at)} @ {money(w.trigger_price or 0)}"
+        elif price is None:
+            status = "no price"
+        else:
+            status = f"{(w.level / price - 1) * 100:+.1f}% away"
+        lines.append(f"{w.ticker:<7}{now:>9}{money(w.level):>10}  {status}")
+    return ("👀 <b>Dip alerts</b>\n<pre>" + esc("\n".join(lines)) + "</pre>\n"
+            "An alert fires once. Set it again with /watch to re-arm it.")
+
+
+def fmt_watch_alert(h: WatchHit) -> str:
+    w, t = h.watch, esc(h.watch.ticker)
+    since = f"{money(w.ref_price or 0)} on {_since(w.created)}"
+    if w.kind == "drop":
+        why = f"Down {abs(h.change_pct):.1f}% since {since}. Your alert: -{w.value:g}%."
+    else:
+        why = f"At or below your {money(w.level)} level ({h.change_pct:+.1f}% since {since})."
+    out = [f"🔔 <b>Dip alert: {t} at {money(h.price)}</b>", why, "", "<b>In your plan</b>"]
+    if h.target_pct is None:
+        out.append(f"• {t} isn't in your targets. A buy is tracked, but the monthly plan never adds to it.")
+        if h.weight_pct:
+            out.append(f"• It's {h.weight_pct:.1f}% of your portfolio now.")
+    else:
+        out.append(f"• {h.weight_pct:.1f}% of your portfolio now (target {h.target_pct:g}%).")
+    if h.cap_pct is not None:
+        if not h.room or h.room < 1:
+            out.append(f"• ⚠️ Already at its {h.cap_pct:g}% cap. Buying more breaks your own rule: "
+                       "raise the cap in your plan first if you really mean to.")
+        else:
+            out.append(f"• Room before its {h.cap_pct:g}% cap: about {money(h.room)}.")
+    out += ["", "<b>If you decide to buy</b>",
+            f"• Buy at your broker, then <code>/bought {t} AMOUNT</code> so it counts in /deployed.",
+            "• Or <code>/extra AMOUNT</code> for a buy list that sticks to your plan.",
+            "", "<i>A drop isn't automatically a bargain: check why it fell.</i> "
+            f"This alert won't repeat; <code>/watch {t} …</code> re-arms it.", DISCLAIMER]
+    return "\n".join(out)
+
+
 def fmt_undo(txs: list[Tx]) -> str:
     if not txs:
         return "Nothing to undo."
@@ -259,6 +322,7 @@ HELP = """🤖 <b>Portfolio Deploy Agent</b>
 /stress: bad-year scenarios
 /bought VTI 500 [@ 612.40]: record a buy (amount). Add "sh" for shares: /bought NVDA 2 sh
 /deployed: how much you've put in this month vs your monthly amount
+/watch NVDA -10% · /watch GOOGL 250: dip alerts · /watches · /unwatch NVDA
 /history · /undo
 /settings: your plan · /set monthly 3000 · /set goal 250k
 /import: send a positions CSV or holdings.yaml

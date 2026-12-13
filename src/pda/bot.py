@@ -53,6 +53,9 @@ COMMANDS = [
     ("stress", "Bad-year scenarios"),
     ("bought", "Record a buy: /bought VTI 500"),
     ("deployed", "How much you've put in this month"),
+    ("watch", "Dip alert: /watch NVDA -10% or /watch GOOGL 250"),
+    ("watches", "Your dip alerts"),
+    ("unwatch", "Stop a dip alert: /unwatch NVDA"),
     ("history", "Recent activity"),
     ("undo", "Undo the last record/import"),
     ("import", "How to import holdings"),
@@ -244,6 +247,36 @@ class Bot:
         await self.send(update, fmt.fmt_deployed(await self.run(self.service.month_summary)))
 
     @guarded
+    async def cmd_watch(self, update, context, intent: intents.Intent | None = None):
+        if intent is None:
+            if not context.args:
+                await self.cmd_watches.__wrapped__(self, update, context)
+                return
+            intent = intents.parse_watch("watch " + " ".join(context.args))
+        if not intent:
+            await self.send(update, "Usage: <code>/watch NVDA -10%</code> (drop from today's price) or "
+                                    "<code>/watch GOOGL 250</code> (at or below a price)")
+            return
+        a = intent.args
+        w, price = await self.run(self.service.add_watch, a["ticker"], a["value"], a["pct"])
+        await self.send(update, fmt.fmt_watch_set(w, price))
+
+    @guarded
+    async def cmd_watches(self, update, context):
+        for hit in await self.run(self.service.check_watches):
+            await self.send(update, fmt.fmt_watch_alert(hit))
+        await self.send(update, fmt.fmt_watches(await self.run(self.service.watch_status)))
+
+    @guarded
+    async def cmd_unwatch(self, update, context):
+        if not context.args:
+            await self.send(update, "Which one? e.g. <code>/unwatch NVDA</code>")
+            return
+        gone = await self.run(self.service.remove_watch, context.args[0])
+        t = fmt.esc(context.args[0].upper())
+        await self.send(update, f"Stopped watching {t}." if gone else f"There's no alert for {t}. See /watches.")
+
+    @guarded
     async def cmd_history(self, update, context):
         txs = await self.run(self.service.history, 15)
         await self.send(update, fmt.fmt_history(txs))
@@ -321,6 +354,8 @@ class Bot:
             await self._record_buy(update, intent.args)
         elif name == "plan":
             await self.cmd_plan.__wrapped__(self, update, context, intent.args.get("amount"))
+        elif name == "watch":
+            await self.cmd_watch.__wrapped__(self, update, context, intent)
         elif name == "extra":
             await self.cmd_extra.__wrapped__(self, update, context, intent.args["amount"])
         elif name == "sell":
@@ -396,6 +431,15 @@ class Bot:
                 parse_mode=ParseMode.HTML,
             )
 
+    async def job_watch(self, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            hits = await self.run(self.service.check_watches)
+        except Exception:  # a price hiccup must not kill the job queue
+            log.exception("Dip-alert check failed")
+            return
+        for hit in hits:
+            await context.bot.send_message(self.chat_id, fmt.fmt_watch_alert(hit), parse_mode=ParseMode.HTML)
+
     async def job_weekly(self, context: ContextTypes.DEFAULT_TYPE) -> None:
         snap = await self.run(self.service.snapshot)
         dd = await self.run(self.service.drawdown, snap)
@@ -419,7 +463,8 @@ class Bot:
             ("help", self.cmd_help), ("plan", self.cmd_plan), ("extra", self.cmd_extra),
             ("portfolio", self.cmd_portfolio), ("drift", self.cmd_drift), ("guardrails", self.cmd_guardrails),
             ("goal", self.cmd_goal), ("stress", self.cmd_stress), ("bought", self.cmd_bought),
-            ("sold", self.cmd_sold), ("deployed", self.cmd_deployed), ("history", self.cmd_history), ("undo", self.cmd_undo),
+            ("sold", self.cmd_sold), ("deployed", self.cmd_deployed), ("history", self.cmd_history),
+            ("watch", self.cmd_watch), ("watches", self.cmd_watches), ("unwatch", self.cmd_unwatch), ("undo", self.cmd_undo),
             ("import", self.cmd_import), ("settings", self.cmd_settings), ("set", self.cmd_set),
         ]
         app.add_handler(CommandHandler("start", self.cmd_start))
@@ -443,6 +488,9 @@ class Bot:
         jq.run_daily(self.job_daily, time=_at(s.daily_check_time, tz), days=(1, 2, 3, 4, 5), name="daily")
         if s.weekly_digest:
             jq.run_daily(self.job_weekly, time=_at(time(10, 0), tz), days=(0,), name="weekly")
+        # Dip alerts: once right after start (the bot may only run now and then), then hourly.
+        jq.run_once(self.job_watch, when=15, name="watch-startup")
+        jq.run_repeating(self.job_watch, interval=3600, first=3600, name="watch")
 
     def _reschedule(self, app: Application | None) -> None:
         """Re-create jobs after /set day N so the new reminder day applies immediately."""

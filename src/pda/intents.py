@@ -39,6 +39,33 @@ _BUY_TICKER_FIRST = re.compile(
 _EXTRA = re.compile(rf"(?:extra|bonus|refund|windfall|lump\s*sum|have|got|deploy|invest)\D{{0,20}}{_AMT}", re.I)
 _PLAN_AMT = re.compile(rf"^(?:plan|this month|monthly)\D*{_AMT}?\s*$", re.I)
 
+# Dip alerts: "watch NVDA -10%", "watch GOOGL 250", "alert me if nvda drops 10%", "tell me when amd falls below 120"
+_ANY_TICKER = r"\$?([A-Za-z0-9^=][A-Za-z0-9^=.\-]{0,14})"
+_NUM = r"(\d[\d,]*(?:\.\d+)?)"
+_WATCH = re.compile(rf"^/?watch\s+{_ANY_TICKER}\s+(?:at\s+|below\s+|under\s+)?-?\s*\$?{_NUM}\s*(%|percent)?\s*$", re.I)
+_ASK = r"^(?:please\s+)?(?:alert|tell|ping|notify|warn|message)\s+me\s+(?:if|when)\s+"
+_WATCH_PCT = re.compile(
+    rf"{_ASK}{_TICKER}\s+(?:drops|falls|dips|declines|goes\s+down|is\s+down)\s+(?:by\s+)?(?:more\s+than\s+)?{_NUM}\s*(?:%|percent)",
+    re.I)
+_WATCH_PRICE = re.compile(
+    rf"{_ASK}{_TICKER}\s+(?:drops|falls|dips|goes|gets|is)\s+(?:below|under|to)\s+\$?{_NUM}", re.I)
+
+
+def parse_watch(text: str) -> Intent | None:
+    """Dip-alert phrasing -> Intent("watch", {ticker, value, pct})."""
+    t = text.strip()
+    m = _WATCH.match(t)
+    if m:
+        ticker, num, pct = m.groups()
+        return Intent("watch", {"ticker": normalize_ticker(ticker), "value": float(num.replace(",", "")),
+                                "pct": bool(pct)})
+    for rx, pct in ((_WATCH_PCT, True), (_WATCH_PRICE, False)):
+        m = rx.match(t)
+        if m:
+            return Intent("watch", {"ticker": normalize_ticker(m.group(1)),
+                                    "value": float(m.group(2).replace(",", "")), "pct": pct})
+    return None
+
 _KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
     ("sell", ("sell", "sold", "dump", "get out", "cash out", "panic")),
     ("undo", ("undo", "revert", "mistake")),
@@ -72,6 +99,10 @@ def parse(text: str) -> Intent | None:
     t = text.strip()
     if t in BUTTONS:
         return Intent(BUTTONS[t])
+
+    w = parse_watch(t)
+    if w:
+        return w
 
     for rx, ticker_first in ((_BUY, False), (_BUY_TICKER_FIRST, True)):
         m = rx.match(t)

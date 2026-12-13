@@ -59,6 +59,16 @@ CREATE TABLE IF NOT EXISTS settings (   -- overrides changed from Telegram (/set
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS watches (    -- dip alerts (/watch NVDA -10%)
+    ticker        TEXT PRIMARY KEY,
+    kind          TEXT NOT NULL CHECK (kind IN ('drop', 'below')),
+    value         REAL NOT NULL CHECK (value > 0),   -- % for drop, price for below
+    ref_price     REAL,                              -- price when the watch was set
+    created       TEXT NOT NULL,
+    triggered_at  TEXT,
+    trigger_price REAL
+);
 """
 
 
@@ -73,6 +83,28 @@ class Tx:
     amount: float
     batch: str
     note: str
+
+
+@dataclass
+class Watch:
+    ticker: str
+    kind: str                 # 'drop' (value = %) or 'below' (value = price)
+    value: float
+    ref_price: float | None
+    created: str
+    triggered_at: str | None = None
+    trigger_price: float | None = None
+
+    @property
+    def level(self) -> float:
+        """The price at or below which the alert fires."""
+        if self.kind == "drop":
+            return (self.ref_price or 0.0) * (1 - self.value / 100)
+        return self.value
+
+    @property
+    def armed(self) -> bool:
+        return self.triggered_at is None
 
 
 @dataclass
@@ -287,3 +319,30 @@ class Ledger:
     def clear_settings(self) -> None:
         with self._tx() as c:
             c.execute("DELETE FROM settings")
+
+    # ── dip alerts ──────────────────────────────────────────────────────
+    def save_watch(self, w: Watch) -> None:
+        """Add or replace (and re-arm) the watch for a ticker."""
+        with self._tx() as c:
+            c.execute(
+                "INSERT OR REPLACE INTO watches (ticker, kind, value, ref_price, created, triggered_at, trigger_price)"
+                " VALUES (?, ?, ?, ?, ?, NULL, NULL)",
+                (w.ticker, w.kind, w.value, w.ref_price, w.created),
+            )
+
+    def watches(self) -> list[Watch]:
+        cur = self._conn.execute(
+            "SELECT ticker, kind, value, ref_price, created, triggered_at, trigger_price FROM watches ORDER BY ticker"
+        )
+        return [Watch(**dict(r)) for r in cur.fetchall()]
+
+    def delete_watch(self, ticker: str) -> bool:
+        with self._tx() as c:
+            return c.execute("DELETE FROM watches WHERE ticker = ?", (ticker,)).rowcount > 0
+
+    def mark_watch_triggered(self, ticker: str, price: float) -> None:
+        with self._tx() as c:
+            c.execute(
+                "UPDATE watches SET triggered_at = ?, trigger_price = ? WHERE ticker = ? AND triggered_at IS NULL",
+                (datetime.now().isoformat(timespec="seconds"), price, ticker),
+            )
