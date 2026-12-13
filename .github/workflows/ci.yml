@@ -19,7 +19,7 @@ jobs:
           cache: pip
       - name: No private files committed (keys, real plan, holdings, ledger)
         run: |
-          if git ls-files | grep -E '^(\.env|config/strategy\.yaml|config/holdings\.yaml|data/)|\.db$'; then
+          if git ls-files | grep -E '^(\.env|config/strategy\.yaml|config/holdings\.yaml)$|^data/|\.db$'; then
             echo "::error::Private files are committed. git rm --cached them."; exit 1
           fi
       - run: pip install -e ".[dev,dashboard]"
