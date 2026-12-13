@@ -7,6 +7,8 @@
     pda plan [--amount 3000]    this month's buy list
     pda extra 5000              deploy one-off cash
     pda portfolio | drift | guardrails | goal | stress | deployed | history | undo
+    pda watch NVDA -10%         dip alert (or `pda watch GOOGL 250`); `pda watch` lists and checks them
+    pda unwatch NVDA
     pda import FILE             Fidelity CSV or holdings.yaml
     pda bought VTI 500 [--price 612.4] [--shares]
     pda set monthly 3000        change monthly amount / goal / day / return
@@ -25,12 +27,14 @@ import argparse
 import asyncio
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 from pda import formatting as fmt
+from pda import intents
 from pda.config import (
     DEFAULT_DB,
     DEFAULT_STRATEGY,
@@ -104,10 +108,18 @@ def main(argv: list[str] | None = None) -> int:
     sb.add_argument("--price", type=float)
     sb.add_argument("--shares", action="store_true")
     sub.add_parser("reset-demo", help="reset the --demo ledger to the example holdings")
+    sw = sub.add_parser("watch", help="dip alerts: `watch NVDA -10%`, `watch GOOGL 250`; no args lists them")
+    sw.add_argument("ticker", nargs="?")
+    sw.add_argument("level", nargs="?", help="-10%% (drop from today) or 250 (a price)")
+    su = sub.add_parser("unwatch", help="remove a dip alert")
+    su.add_argument("ticker")
     sa = sub.add_parser("ask", help="ask the AI assistant (needs an LLM key)")
     sa.add_argument("question", nargs="+")
 
-    args = p.parse_args(argv)
+    raw = sys.argv[1:] if argv is None else list(argv)
+    # `watch NVDA -10%` would look like an option to argparse
+    raw = [a[1:] if re.fullmatch(r"-\d+(?:\.\d+)?%", a) else a for a in raw]
+    args = p.parse_args(raw)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
@@ -233,6 +245,20 @@ def dispatch(args: argparse.Namespace, svc: Service) -> int:
     elif args.cmd == "stress":
         snap = svc.snapshot()
         out(fmt.fmt_stress(snap, svc.stress(snap), s.monthly_amount))
+    elif args.cmd == "watch":
+        if not args.ticker:
+            for hit in svc.check_watches():
+                out(fmt.fmt_watch_alert(hit) + "\n")
+            out(fmt.fmt_watches(svc.watch_status()))
+            return 0
+        intent = intents.parse_watch(f"watch {args.ticker} {args.level or ''}")
+        if not intent:
+            print("Usage: pda watch NVDA -10%   or   pda watch GOOGL 250", file=sys.stderr)
+            return 1
+        w, price = svc.add_watch(intent.args["ticker"], intent.args["value"], intent.args["pct"])
+        out(fmt.fmt_watch_set(w, price))
+    elif args.cmd == "unwatch":
+        print("Removed." if svc.remove_watch(args.ticker) else "No alert for that ticker.")
     elif args.cmd == "deployed":
         out(fmt.fmt_deployed(svc.month_summary()))
     elif args.cmd == "history":

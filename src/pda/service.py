@@ -14,9 +14,9 @@ from pda.engine import extra_plan, monthly_plan
 from pda.guardrails import check_portfolio
 from pda.importers import parse_file
 from pda.insights import Drawdown, Projection, StressResult, project, stress_test
-from pda.ledger import Ledger, LedgerError, Tx
+from pda.ledger import Ledger, LedgerError, Tx, Watch
 from pda.models import Plan, RuleCheck, Snapshot
-from pda.money import set_currency
+from pda.money import money, set_currency
 from pda.portfolio import build_snapshot
 from pda.prices import PriceProvider
 
@@ -51,6 +51,22 @@ class MonthSummary:
     @property
     def remaining(self) -> float:
         return max(self.target - self.total, 0.0)
+
+
+@dataclass
+class WatchHit:
+    """A dip alert that just fired, with what it means for the plan."""
+    watch: Watch
+    price: float
+    weight_pct: float          # share of the portfolio now
+    target_pct: float | None   # None = not in the plan's targets
+    cap_pct: float | None      # None = no cap applies
+    room: float | None         # money it can take before hitting the cap (None = uncapped)
+
+    @property
+    def change_pct(self) -> float:
+        ref = self.watch.ref_price
+        return (self.price / ref - 1) * 100 if ref else 0.0
 
 
 class Service:
@@ -136,6 +152,72 @@ class Service:
             return None
         self.ledger.mark_alert(key)
         return level, dd
+
+    # ── dip alerts ─────────────────────────────────────────────────────
+    MAX_WATCHES = 25
+
+    def _price(self, ticker: str) -> float:
+        price = self.prices.get_prices([ticker]).get(ticker)
+        if price is None:
+            raise ServiceError(f"No price for {ticker}. Check the symbol on finance.yahoo.com.")
+        return price
+
+    def add_watch(self, ticker: str, value: float, pct: bool) -> tuple[Watch, float]:
+        """pct=True: alert when it drops `value`% from today's price. Otherwise: when it's at or below `value`."""
+        ticker = normalize_ticker(ticker)
+        value = abs(float(value))
+        existing = {w.ticker for w in self.ledger.watches()}
+        if ticker not in existing and len(existing) >= self.MAX_WATCHES:
+            raise ServiceError(f"You already have {self.MAX_WATCHES} alerts. Remove one with /unwatch TICKER.")
+        price = self._price(ticker)
+        if pct:
+            if not 0 < value < 100:
+                raise ServiceError("Use a drop between 1% and 99%, e.g. /watch NVDA -10%")
+            w = Watch(ticker, "drop", value, price, datetime.now().isoformat(timespec="seconds"))
+        else:
+            if value <= 0:
+                raise ServiceError("The price must be above 0.")
+            if price <= value:
+                raise ServiceError(f"{ticker} is already at {money(price)}, at or below {money(value)}. "
+                                   f"Pick a lower price, or a % drop like /watch {ticker} -10%")
+            w = Watch(ticker, "below", value, price, datetime.now().isoformat(timespec="seconds"))
+        self.ledger.save_watch(w)
+        return w, price
+
+    def remove_watch(self, ticker: str) -> bool:
+        return self.ledger.delete_watch(normalize_ticker(ticker))
+
+    def watch_status(self) -> list[tuple[Watch, float | None]]:
+        ws = self.ledger.watches()
+        prices = self.prices.get_prices([w.ticker for w in ws]) if ws else {}
+        return [(w, prices.get(w.ticker)) for w in ws]
+
+    def check_watches(self) -> list[WatchHit]:
+        """Fire every armed watch whose price is at or below its level. Each fires once."""
+        armed = [w for w in self.ledger.watches() if w.armed]
+        if not armed:
+            return []
+        prices = self.prices.get_prices([w.ticker for w in armed])
+        fired = [(w, prices[w.ticker]) for w in armed
+                 if prices.get(w.ticker) is not None and prices[w.ticker] <= w.level]
+        if not fired:
+            return []
+        snap = self.snapshot(save=False)
+        total = snap.total_value
+        hits: list[WatchHit] = []
+        for w, price in fired:
+            self.ledger.mark_watch_triggered(w.ticker, price)
+            w.triggered_at, w.trigger_price = datetime.now().isoformat(timespec="seconds"), price
+            spec = self.strategy.spec(w.ticker)
+            cap = self.strategy.guardrails.cap_for(spec, w.ticker)
+            held = snap.value_of(w.ticker)
+            weight = held / total * 100 if total else 0.0
+            room = None
+            if cap is not None:
+                # largest buy B with (held + B) / (total + B) <= cap
+                room = max(0.0, (cap / 100 * total - held) / (1 - cap / 100)) if cap < 100 else None
+            hits.append(WatchHit(w, price, weight, spec.pct if spec else None, cap, room))
+        return hits
 
     def month_summary(self, month: str | None = None) -> MonthSummary:
         """Every buy recorded this month (plan taps, /extra, manual /bought), grouped by batch."""
