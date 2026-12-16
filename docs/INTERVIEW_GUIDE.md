@@ -52,6 +52,7 @@ Use this to present the project **without running it**. The step-by-step build s
 | Long polling | No domain, TLS or public endpoint | Needs an always-on process |
 
 ## 5. AI-specific talking points
+- **Swappable AI, including fully local:** the same bot runs on a free cloud model, a paid enterprise model (e.g. Amazon Ergo on Bedrock) or a local model through Ollama, so holdings never leave the laptop. The reasons, the trade-offs and the design are in [LOCAL_AI.md](LOCAL_AI.md).
 - **Grounding:** every number the LLM mentions comes from a tool result produced by the tested engine.
 - **Human in the loop for writes:** `propose_buy` returns "pending confirmation", and a Telegram button commits it. This is the main defence against both hallucination and prompt injection.
 - **Least privilege:** no tool can sell, edit the config or delete data.
