@@ -246,7 +246,7 @@ So you can fork the repo, run your real portfolio on it, and push code changes w
 2. `cp .env.example .env` and paste it: `TELEGRAM_BOT_TOKEN=123456789:AA…`
 3. Run `pda bot`, open your new bot in Telegram, and send **/start**. It replies with your **chat id**.
 4. Add `TELEGRAM_CHAT_ID=<that number>` to `.env` and restart `pda bot`. Now only your chat can use it, and the payday, daily and weekly messages are switched on.
-5. *(Optional AI)* Get a free key at [console.groq.com](https://console.groq.com) → `GROQ_API_KEY=…` in `.env`. Or use Gemini (`LLM_PROVIDER=gemini`, `GEMINI_API_KEY`) or fully local Ollama (`LLM_PROVIDER=ollama`).
+5. *(Optional AI)* Get a free key at [console.groq.com](https://console.groq.com) → `GROQ_API_KEY=…` in `.env`. Or use Gemini (`LLM_PROVIDER=gemini`, `GEMINI_API_KEY`) or fully local Ollama (`LLM_PROVIDER=ollama`): free and private, since your holdings never leave the machine. Why and when that matters, and the plan to make it first-class: [docs/LOCAL_AI.md](docs/LOCAL_AI.md).
 
 `pda doctor` checks each of these steps and tells you exactly what's missing.
 
@@ -427,8 +427,9 @@ CI runs lint, validates every preset, runs the demo and the tests on Python 3.11
 | [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) | Architecture and step-by-step build walkthrough |
 | [docs/INTERVIEW_GUIDE.md](docs/INTERVIEW_GUIDE.md) | Presenting the project: pitch, decisions, Q&A |
 | [docs/LINKEDIN_POST.md](docs/LINKEDIN_POST.md) | A ready-to-post announcement |
+| [docs/LOCAL_AI.md](docs/LOCAL_AI.md) | Local/offline AI: why, where it helps, the design to make it first-class, and how it compares with cloud options such as Amazon Ergo on Bedrock |
 
-**Roadmap:** read-only brokerage sync · look-through exposure (e.g. NVDA inside VTI/QQQ) · multi-user hosted version · tax-lot tracking · an evaluation set for comparing AI providers.
+**Roadmap:** read-only brokerage sync · look-through exposure (e.g. NVDA inside VTI/QQQ) · multi-user hosted version · tax-lot tracking · an evaluation set for comparing AI providers · first-class local/offline AI ([design](docs/LOCAL_AI.md)).
 
 MIT licensed. Contributions welcome: open an issue with your plan style or broker CSV format.
 
