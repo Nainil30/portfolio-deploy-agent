@@ -410,6 +410,7 @@ CI runs lint, validates every preset, runs the demo and the tests on Python 3.11
 - **Price lookups** send ticker symbols only to Yahoo Finance.
 - **Telegram** delivers the bot's messages, so buy lists and balances pass through Telegram's servers. Bot chats are not end-to-end encrypted. Prefer the terminal (`pda plan`) if that matters to you.
 - **The AI assistant**, if you turn it on, sends your question plus the numbers needed to answer it to the provider you chose. Use `LLM_PROVIDER=ollama` to keep AI fully local, or leave AI off.
+- **Nothing else.** There are no accounts, analytics or telemetry, and the author never sees your data. The optional dashboard has Streamlit's usage statistics switched off (`.streamlit/config.toml`).
 
 **I forked it. Can my numbers end up on GitHub?** Not by accident: the plan, holdings, ledger, `.env`, broker CSV/PDF/Excel exports and `*.db` files are gitignored; `pda doctor` fails if any of them is tracked by git; and CI fails a push that contains them. Only the made-up files in `examples/` are public.
 

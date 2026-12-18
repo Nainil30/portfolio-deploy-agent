@@ -1,0 +1,3 @@
+# Streamlit sends anonymous usage statistics by default. This project collects nothing.
+[browser]
+gatherUsageStats = false
